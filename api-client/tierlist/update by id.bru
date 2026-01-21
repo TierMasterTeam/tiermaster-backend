@@ -1,0 +1,25 @@
+meta {
+  name: update by id
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{host}}/{{tierlist_path}}/696a00fe56b0d6c53362b613
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "grades": [
+      "name": "S",
+      "color": "notacolor"
+    ]
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

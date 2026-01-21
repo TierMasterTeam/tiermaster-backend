@@ -1,0 +1,16 @@
+meta {
+  name: get by user id
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{host}}/{{tierlist_path}}/user/6969f34452d7c5f37e30770a
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
