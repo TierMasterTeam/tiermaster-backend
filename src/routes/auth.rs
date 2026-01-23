@@ -4,7 +4,6 @@ use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use axum_extra::json;
 use mongodb::bson::doc;
 use mongodb::bson::oid::ObjectId;
 use chrono::{Duration, Utc};
@@ -112,6 +111,8 @@ async fn logout(
     State(state): State<ArcState>,
     cookies: Cookies
 ) -> Result<impl IntoResponse> {
+    cookies.remove(Cookie::from("access_token"));
+
     if let Some(refresh) = cookies.get("refresh_token") {
         Collection::RefreshTokens
             .get::<RefreshToken>(state.database())
@@ -153,7 +154,8 @@ async fn provide_new_tokens(
     cookies: Cookies,
     user_id: ObjectId
 ) -> Result<impl IntoResponse> {
-        let access = create_access_token(user_id, state.config().jwt_secret())?;
+        const TOKEN_TIME_LIMIT: i64 = 15;
+        let access = create_access_token(user_id, state.config().jwt_secret(), TOKEN_TIME_LIMIT)?;
         let refresh = generate_refresh_token();
         let expires_at = Utc::now() + Duration::days(*state.config().refresh_days_limit());
 
@@ -164,16 +166,28 @@ async fn provide_new_tokens(
             .insert_one(&token)
             .await?;
 
-        let cookie = Cookie::build(("refresh_token", token.refresh))
-            .http_only(true)
-            .secure(true)
-            .same_site(SameSite::Strict)
-            .path("/")
-            .max_age(time::Duration::days(*state.config().refresh_days_limit()))
-            .build();
-
+        let base = ("access_token", access);
+        let max_age = time::Duration::minutes(TOKEN_TIME_LIMIT);
+        let cookie = create_secure_cookie(base, max_age);
         cookies.add(cookie);
 
-        Ok(json!({"access_token": access}))
+        let base = ("refresh_token", token.refresh);
+        let max_age = time::Duration::minutes(*state.config().refresh_days_limit());
+        let cookie = create_secure_cookie(base, max_age);
+        cookies.add(cookie);
+
+        Ok(())
+}
+
+fn create_secure_cookie<'a, C: Into<Cookie<'a>>>(
+    base: C,
+    max_age: time::Duration,
+) -> Cookie<'a> {
+    Cookie::build(base)
+        .http_only(true)
+        .secure(true)
+        .same_site(SameSite::Strict)
+        .max_age(max_age)
+        .build()
 }
 

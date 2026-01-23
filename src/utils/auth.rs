@@ -1,7 +1,7 @@
 use anyhow::anyhow;
 use argon2::{Argon2, PasswordHasher, password_hash::{SaltString, rand_core::{OsRng, RngCore}}};
 use axum::{RequestPartsExt, http::request::Parts};
-use axum_extra::{TypedHeader, headers::{Authorization, authorization::Bearer}};
+use axum_extra::{TypedHeader, headers::Cookie};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use chrono::{Duration, Utc};
 use mongodb::bson::oid::ObjectId;
@@ -11,18 +11,20 @@ use rand::{Rng, seq::IndexedRandom};
 
 use crate::{error::{AppError, Result}, models::{Claims, User}};
 
-pub async fn get_token_from_parts(parts: &mut Parts) -> Result<Authorization<Bearer>> {
-    let TypedHeader(auth) = parts
-            .extract::<TypedHeader<Authorization<Bearer>>>()
-            .await
-            .map_err(|_| AppError::Unauthorized(anyhow!("Missing auth header")))?;
+pub async fn get_token_from_parts(parts: &mut Parts) -> Result<String> {
+    let token = parts
+        .extract::<TypedHeader<Cookie>>()
+        .await?
+        .get("access_token")
+        .ok_or_else(|| AppError::Unauthorized(anyhow!("No access token")))?
+        .to_owned();
 
-    Ok(auth)
+    Ok(token)
 }
 
-pub fn create_access_token(user_id: ObjectId, secret: &[u8]) -> Result<String> {
+pub fn create_access_token(user_id: ObjectId, secret: &[u8], duration: i64) -> Result<String> {
     let now = Utc::now();
-    let exp = now + Duration::minutes(15);
+    let exp = now + Duration::minutes(duration);
 
     let claims = Claims::new(
         user_id.to_string(),
@@ -40,11 +42,11 @@ pub fn generate_refresh_token() -> String {
 }
 
 pub fn validate_access_token(
-    auth: Authorization<Bearer>,
+    auth: String,
     jwt_secret: &[u8],
 ) -> Result<ObjectId> {
     let token_data = decode::<Claims>(
-        auth.token(),
+        auth,
         &DecodingKey::from_secret(jwt_secret),
         &Validation::default()
     )

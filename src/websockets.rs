@@ -1,7 +1,9 @@
 use axum::{Router, extract::FromRequestParts};
 use socketioxide::{SocketIo, extract::{Data, SocketRef, State}};
 
-use crate::{common::UserCommon, models::{JoinData, PublicUserResponse}, state::ArcState, utils::{auth::generate_random_user, extractors::AuthenticatedUser}};
+use crate::{common::UserCommon, state::ArcState};
+use crate::models::{JoinData, PublicUserResponse, Room, Tierlist};
+use crate::utils::{auth::generate_random_user, extractors::AuthenticatedUser};
 
 pub fn init(state: ArcState) -> Router<ArcState> {
 
@@ -26,11 +28,18 @@ async fn join(
     state: State<ArcState>,
     Data(payload): Data<JoinData>,
 ) {
+    let tierlist_id = payload.tierlist_id.to_string();
     let user = authenticate(&socket, &state)
         .await;
 
+    let _room = join_room(
+        &state,
+        &tierlist_id
+    )
+        .await;
+
     socket.leave_all();
-    socket.join(payload.tierlist_id.to_string());
+    socket.join(tierlist_id);
     socket.emit("join", &user).ok();
     socket.broadcast().emit("user-joined", &user)
         .await.ok();
@@ -57,4 +66,32 @@ async fn authenticate(
 
     result.unwrap_or_else(|_| generate_random_user())
         .into()
+}
+
+async fn join_room (
+    state: &ArcState,
+    tierlist_id: &str,
+) -> Room {
+    let room = state
+        .rooms()
+        .read()
+        .await
+        .get(tierlist_id)
+        .cloned();
+
+    match room {
+        Some(r) => r,
+        None => {
+            let tierlist = Tierlist::default();
+            let room = Room::new(tierlist);
+
+            state
+                .rooms()
+                .write()
+                .await
+                .insert(tierlist_id.to_owned(), room.clone());
+
+            room
+        },
+    }
 }

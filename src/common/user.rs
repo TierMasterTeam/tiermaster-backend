@@ -12,7 +12,7 @@ impl UserCommon for Database {
         let user = Collection::Users
             .get::<User>(self)
             .find_one(doc! {
-                "id": id
+                "_id": id
             })
             .await?
             .ok_or_else(|| AppError::NotFound(anyhow!("User with id {id} not found")))?;
